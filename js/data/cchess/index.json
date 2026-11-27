@@ -166,5 +166,11 @@
     "name": "十二連",
     "step": 12,
     "file": "endgame-021.json"
+  },
+  {
+    "id": "endgame-030",
+    "name": "十四絕",
+    "step": 14,
+    "file": "endgame-030.json"
   }
 ]
