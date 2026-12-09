@@ -1,15 +1,14 @@
 import { dealCard, runFlights, staggerFlights } from '../animation.js';
-import { RANKS, SUITS } from '../deck.js';
 import { mulberry32, SEED_MAX } from '../../../util/random.js';
 import { SelectDialog } from '../../../dialog/SelectDialog.js';
 import { ShowDialog } from '../../../dialog/ShowDialog.js';
 import {
-    MAX_HP, applyChoice, beginNextRoom, canFlee, cardLabel, copyState, createGame,
+    applyChoice, beginNextRoom, canFlee, cardLabel, copyState, createGame,
     dealInitialRoom, describeSlot, fleeRoom,
 } from './rules.js';
 import { showEffect as showEffectBox } from './effect.js';
 import {
-    DECK, DISCARD, SLAIN_SLOT, ScoundrelView, WEAPON_SLOT, roomPosition,
+    DECK, DISCARD, SLAIN_SLOT, ScoundrelView, WEAPON_SLOT, deckEdges, roomPosition,
 } from './view.js';
 
 function normalizeKey(data) {
@@ -29,15 +28,11 @@ function normalizeKey(data) {
     return data;
 }
 
-function effectText(event, state) {
-    if (event.type === 'equip') return `${cardLabel(event.card)} 裝備！威力 ${event.value}`;
-    if (event.type === 'heal') return event.healed
-        ? `${cardLabel(event.card)} 回 ${event.healed} HP（${state.hp}/${MAX_HP}）`
-        : `${cardLabel(event.card)} 已滿血，沒有作用`;
-    if (event.type === 'waste') return `本房已喝過，${cardLabel(event.card)} 浪費`;
-    if (event.mode === 'weapon') return `${cardLabel(event.card)}(${event.value}) − 武器${event.weapon} → ` +
-        (event.damage ? `扣 ${event.damage} HP` : '無傷！') + `；上限 ${event.lastKill}`;
-    return `${cardLabel(event.card)} 空手 → 扣 ${event.damage} HP`;
+function effectText(event) {
+    if (event.type === 'equip') return `裝備 ${event.value}`;
+    if (event.type === 'heal') return event.healed ? `回復 ${event.healed} HP` : '已滿血';
+    if (event.type === 'waste') return '藥水浪費';
+    return event.damage ? `扣 ${event.damage} HP` : '無傷';
 }
 
 function targetFor(event) {
@@ -93,7 +88,7 @@ export class ScoundrelGame {
             this.dealing = false;
             this.hiddenRoom.clear();
             this.phase = 'choose';
-            this.status = '←→ 選牌　Enter 確定';
+            this.status = '';
             this.draw();
             return;
         }
@@ -113,7 +108,7 @@ export class ScoundrelGame {
                 this.hiddenRoom.clear();
                 this.cursor = Math.min(this.cursor, Math.max(0, this.state.room.length - 1));
                 this.phase = 'choose';
-                this.status = '←→ 選牌　Enter 確定';
+                this.status = '';
                 this.draw();
             },
         });
@@ -180,15 +175,36 @@ export class ScoundrelGame {
     flee() {
         if (!canFlee(this.state)) return;
         const next = copyState(this.state);
-        const returned = next.room.slice();
         const arrivals = fleeRoom(next);
         if (!arrivals) return;
+        const returned = this.state.room;
+        this.visualState = this.state;
         this.state = next;
-        this.visualState = null;
-        this.hiddenRoom = new Set(arrivals.map((_, index) => index));
+        this.hiddenRoom.clear();
         this.cursor = 0;
         this.phase = 'dealing';
         this.dealing = true;
+        this.status = '逃離房間，將牌放回地城底…';
+        let pending = 2;
+        const finish = () => {
+            if (--pending === 0) this.dealAfterFlee(arrivals);
+        };
+        this.showEffect('逃離房間', finish);
+        const deckBottom = { x: DECK.x, y: DECK.y + deckEdges(this.visualState.dungeon.length) };
+        const occluded = (x, y) => x >= DECK.x && x < DECK.x + 5 &&
+            y >= DECK.y && y < deckBottom.y + 3;
+        runFlights(this, returned.map((card, index) => ({
+            card, from: roomPosition(index), to: deckBottom,
+            options: { faceUp: true, duration: 220, occluded },
+        })).reverse(), {
+            onStart: (_move, index) => this.hiddenRoom.add(returned.length - 1 - index),
+            done: finish,
+        });
+    }
+
+    dealAfterFlee(arrivals) {
+        this.visualState = null;
+        this.hiddenRoom = new Set(arrivals.map((_, index) => index));
         this.status = '逃離房間，重新發牌…';
         this.draw();
         const batch = this.batch;
@@ -209,8 +225,8 @@ export class ScoundrelGame {
                 this.hiddenRoom.clear();
                 this.cursor = 0;
                 this.phase = 'choose';
-                this.status = '←→ 選牌　Enter 確定';
-                this.showEffect(`逃離房間！${returned.length} 張牌已放回地城底`, () => this.draw());
+                this.status = '';
+                this.draw();
             },
         });
     }
@@ -272,7 +288,7 @@ export class ScoundrelGame {
             this.displaySlots.slain = event.card;
         }
         this.draw();
-        this.showEffect(effectText(event, this.state), () => {
+        this.showEffect(effectText(event), () => {
             if (this.disposed) return;
             if (this.state.phase === 'won' || this.state.phase === 'lost') {
                 this.enterSettlement();
@@ -281,7 +297,7 @@ export class ScoundrelGame {
             if (this.state.resolved >= 3) this.dealNextRoom();
             else {
                 this.phase = 'choose';
-                this.status = '←→ 選牌　Enter 確定';
+                this.status = '';
                 this.draw();
             }
         });
@@ -306,7 +322,7 @@ export class ScoundrelGame {
             this.dealing = false;
             this.cursor = Math.min(this.cursor, Math.max(0, this.state.room.length - 1));
             this.phase = 'choose';
-            this.status = '←→ 選牌　Enter 確定';
+            this.status = '';
             this.draw();
             return;
         }
@@ -332,18 +348,18 @@ export class ScoundrelGame {
                 this.hiddenRoom.clear();
                 this.cursor = Math.min(this.cursor, Math.max(0, this.state.room.length - 1));
                 this.phase = 'choose';
-                this.status = '←→ 選牌　Enter 確定';
+                this.status = '';
                 this.draw();
             },
         });
     }
 
     showEffect(text, done) {
-        const cancel = showEffectBox(this.cmd, text, () => {
+        this.cancelEffect?.();
+        this.cancelEffect = showEffectBox(this.cmd, text, () => {
             this.cancelEffect = null;
-            done();
+            done?.();
         });
-        this.cancelEffect = cancel;
     }
 
     enterSettlement() {

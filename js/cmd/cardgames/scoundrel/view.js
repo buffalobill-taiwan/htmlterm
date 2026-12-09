@@ -5,6 +5,7 @@ import { cardBuffer, cardBufferVariant, drawCardStack, stampCard } from '../card
 import { MAX_HP, canFlee, cardLabel, remainingMonsterValue } from './rules.js';
 
 export const DECK = { x: 2, y: 4 };
+export const deckEdges = count => Math.min(2, count - 1);
 export const DISCARD = { x: 70, y: 4 };
 export const ROOM_X = [20, 29, 38, 47];
 export const ROOM_Y = 6;
@@ -42,7 +43,7 @@ function drawHp(vb, state) {
 
 function drawPiles(vb, state) {
     if (state.dungeon.length) {
-        drawCardStack(vb, cardBuffer(null), DECK.x, DECK.y, Math.min(2, state.dungeon.length - 1));
+        drawCardStack(vb, cardBuffer(null), DECK.x, DECK.y, deckEdges(state.dungeon.length));
     } else drawEmpty(vb, DECK.x, DECK.y);
     vb.writeStr(3, DECK.x - 1, `地城 ${state.dungeon.length}`);
 

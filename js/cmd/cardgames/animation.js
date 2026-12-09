@@ -67,7 +67,7 @@ export function flipCard(cmd, card, x, y, done) {
 // The card is pushed into the hand only after this animation lands, so the
 // destination stays empty while flying. onStep(step) lets a caller launch
 // the next card while this one is still in the air. Returns a cancel function.
-export function dealCard(cmd, card, from, to, { faceDown = false, faceUp = false, onStep, duration, flipDuration } = {}, done) {
+export function dealCard(cmd, card, from, to, { faceDown = false, faceUp = false, onStep, duration, flipDuration, occluded } = {}, done) {
     const back = cardBuffer(faceUp ? card : null);
     const frames = faceDown || faceUp ? null : cardFlipFrames(card);
     const steps = Math.max(1, Math.abs(to.x - from.x), Math.abs(to.y - from.y));
@@ -75,7 +75,10 @@ export function dealCard(cmd, card, from, to, { faceDown = false, faceUp = false
     const active = cmd.executionGuard();
     let mode = 'fly', step = 0, flipStart = null, progress = 0, start = null;
     let complete = false, cancelled = false;
-    manager.initOverlay((r, c) => (mode === 'fly' ? back : frames[progress]).getCell(r, c));
+    manager.initOverlay((r, c) => {
+        if (occluded?.(manager.overlay.x + c, manager.overlay.y + r)) return null;
+        return (mode === 'fly' ? back : frames[progress]).getCell(r, c);
+    });
     const dirtyAt = () => markDirtyRows(term, manager.overlay.y, 3);
     const finish = () => { if (complete && !cancelled && active()) done(); };
     const cancel = () => { cancelled = true; manager.stop(finish); };
