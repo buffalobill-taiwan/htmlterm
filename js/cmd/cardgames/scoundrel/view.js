@@ -144,14 +144,21 @@ function drawSettlement(vb, game) {
         ['裝備武器', stats.weaponsEquipped, '當前武器', weapon],
         ['喝下藥水', stats.potionsDrunk, '浪費藥水', stats.potionsWasted],
         ['回復血量', stats.hpHealed, '總受傷', stats.damageTaken],
-        ['  其中空手', stats.damageBare, '  其中武器', stats.damageWeapon],
-        ['逃離房間', stats.flees, '', ''],
-        ['剩餘怪物總值', won ? '—（勝利不計）' : remainingMonsterValue(state), '', ''],
+        ['逃離房間', stats.flees, '其中空手', stats.damageBare],
+        ['剩餘怪物總值', won ? '—（勝利不計）' : remainingMonsterValue(state), '其中武器', stats.damageWeapon],
     ];
+    const formatValue = value => {
+        const text = String(value);
+        return ' '.repeat(Math.max(0, 3 - bufWidth(text))) + text;
+    };
     rows.forEach(([leftLabel, leftValue, rightLabel, rightValue], index) => {
         const row = 6 + index;
-        vb.writeStr(row, 18, `${leftLabel} ${leftValue}`);
-        if (rightLabel) vb.writeStr(row, 46, `${rightLabel} ${rightValue}`);
+        vb.writeStr(row, 18, leftLabel);
+        vb.writeStr(row, 31, formatValue(leftValue));
+        if (rightLabel) {
+            vb.writeStr(row, 46, rightLabel);
+            vb.writeStr(row, 57, formatValue(rightValue));
+        }
     });
     vb.centerRow(20, 'Enter 選擇：新遊戲 / 回選單');
     vb.centerRow(22, 'H 規則　Q/Esc 離開');

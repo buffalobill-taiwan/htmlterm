@@ -263,7 +263,7 @@ export class ScoundrelGame {
         this.hiddenRoom = new Set([slot]);
         this.phase = 'resolve';
         this.animating = true;
-        this.status = '結算中…';
+        this.status = '';
         const move = {
             card, from, to: targetFor(events[0]), options: { faceUp: true, duration: 220 },
         };
@@ -337,7 +337,7 @@ export class ScoundrelGame {
         this.visualState = null;
         this.phase = 'dealing';
         this.dealing = true;
-        this.status = '補充房間…';
+        this.status = '';
         if (!arrivals.length) {
             this.visualState = null;
             this.dealing = false;
