@@ -24,8 +24,14 @@ const advance = ms => {
     while (clock < end) { clock += 16; tick(clock); }
 };
 let lastVB = null;
+let hpUpdate = null;
 setSystem({ term: {
-    cols: 80, rows: 25, writeVB(vb) { lastVB = vb; }, markRowDirty() {},
+    cols: 80, rows: 25,
+    writeVB(vb, x, y) {
+        if (x === 0 && y === 1) hpUpdate = vb;
+        else { lastVB = vb; hpUpdate = null; }
+    },
+    markRowDirty() {},
     addOverlay: overlay => overlays.add(overlay),
     removeOverlay: overlay => overlays.delete(overlay),
 } });
@@ -292,13 +298,52 @@ const dim = new ScoundrelGame(cmd);
 dim.start(55);
 advance(4000);
 dim.state.room = [card(1, 5), card(1, 7), card(0, 3), card(0, 4)];
+const hpRow = () => Array.from({ length: 80 }, (_, col) =>
+    hpUpdate ? hpUpdate.getCell(0, col) : lastVB.getCell(1, col));
+const highlightedHp = () => hpRow().filter(cell =>
+    cell.ch === '█' && [1, 9, 10].includes(cell.fg)).map(cell => cell.fg);
+const hpLabel = () => hpRow().find(cell => cell.ch === '血');
+dim.state.hp = 18;
+dim.draw();
+assert.deepEqual(highlightedHp(), [10, 10]); // healing capped at 20
+advance(528);
+assert.deepEqual(highlightedHp(), []);
+assert.equal(hpRow().filter(cell => cell.ch === '░').length, 2);
+advance(496);
+assert.deepEqual(highlightedHp(), [10, 10]);
 dim.state.potionUsed = true;
 dim.draw();
+assert.deepEqual(highlightedHp(), []);
 assert.equal(lastVB.getCell(ROOM_Y + 1, ROOM_X[0] + 1).fg, 8);
 assert.equal(lastVB.getCell(ROOM_Y + 1, ROOM_X[1] + 1).fg, 8);
 dim.state.potionUsed = false;
 dim.draw();
 assert.equal(lastVB.getCell(ROOM_Y + 1, ROOM_X[0] + 1).fg, 1);
+dim.state.hp = 4;
+dim.state.weapon = { card: card(2, 2), value: 2, lastKill: null };
+dim.key('ArrowRight');
+dim.key('ArrowRight');
+dim.key('ArrowRight');
+assert.deepEqual(highlightedHp(), [1, 1, 9, 9]);
+advance(528);
+assert.deepEqual(hpRow().filter(cell => cell.ch === '█').map(cell => cell.fg), [1, 1, 1, 1]);
+advance(496);
+assert.notEqual(hpLabel().fg, 9); // lethal barehanded only
+dim.key('\r');
+dialogs.at(-1).options.onCancel();
+assert.deepEqual(highlightedHp(), [1, 1, 9, 9]);
+dim.state.hp = 2;
+dim.draw();
+assert.equal(hpLabel().fg, 9); // armed damage equals remaining HP
+dim.state.weapon.value = 4;
+dim.draw();
+assert.deepEqual(highlightedHp(), [1, 1]); // no armed damage
+assert.notEqual(hpLabel().fg, 9);
+dim.state.weapon.lastKill = 3;
+dim.draw();
+assert.equal(hpLabel().fg, 9);
+dim.key('\r');
+assert.equal(hpUpdate, null);
 dim.dispose();
 
 // The flee box sits to the right of the fourth card while the room is
@@ -363,6 +408,43 @@ fleeGame.key('n');
 assert.equal(overlays.size, 0);
 advance(600);
 assert.equal(fleeGame.phase, 'resolve');   // no delayed resolution after leaving
+assert.equal(frames.size, 0);
+
+const setupReplacement = (slain) => {
+    const replacement = new ScoundrelGame(cmd);
+    replacement.start(123);
+    advance(4000);
+    Object.assign(replacement.state, {
+        room: [card(2, 9), card(1, 3)],
+        weapon: { card: card(2, 5), value: 5, lastKill: slain.at(-1)?.rank ?? null },
+        slain,
+        discard: [],
+    });
+    replacement.key('\r');
+    return replacement;
+};
+const trophies = [card(0, 7), card(3, 4)];
+const replacement = setupReplacement(trophies);
+const [equipBanner, oldWeapon] = overlays;
+assert.equal(equipBanner.getCell(1, 1).ch, '裝');
+assert.equal(oldWeapon.getCell(1, 1).ch, '♦');
+assert.equal(replacement.visualState.discard.length, 0);
+advance(528);
+assert.ok(overlays.has(equipBanner));
+assert.deepEqual(replacement.visualState.discard, [card(2, 5), ...trophies]);
+assert.equal(replacement.visualState.weapon, null);
+for (let i = 0; i < 30 && replacement.phase === 'resolve'; i++) advance(16);
+assert.equal(replacement.phase, 'choose');
+assert.equal(replacement.state.weapon.value, 9);
+assert.equal(overlays.size, 0);
+replacement.dispose();
+
+const interrupted = setupReplacement([]);
+assert.equal(overlays.size, 2);
+interrupted.cmd = { ...cmd, _menu: () => interrupted.dispose() };
+interrupted.key('n');
+advance(1000);
+assert.equal(overlays.size, 0);
 assert.equal(frames.size, 0);
 
 setSystem(null);

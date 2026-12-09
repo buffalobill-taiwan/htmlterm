@@ -736,8 +736,13 @@ html, body {
 .qhi { color: #C0C0C0; }
 .bhi { background-color: #000000; }
 .dim { opacity: 0.5; }
-.blink { animation: blink 1s step-end infinite; }
-@keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+/* All blinking cells inherit the current phase from the screen. */
+#screen { animation: terminal-blink 1s step-end infinite; }
+.blink { opacity: var(--terminal-blink-opacity, 1); }
+@keyframes terminal-blink {
+    0% { --terminal-blink-opacity: 1; }
+    50%, 100% { --terminal-blink-opacity: 0; }
+}
 .i { font-style: italic; }
 .u { text-decoration: underline; }
 .s { text-decoration: line-through; }

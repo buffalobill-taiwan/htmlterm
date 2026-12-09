@@ -54,7 +54,6 @@ export class ScoundrelGame {
         this.animating = false;
         this.dealing = false;
         this.hiddenRoom = new Set();
-        this.displaySlots = { weapon: null, slain: null };
         this.anims = new Set();
         this.batch = 0;
         this.disposed = false;
@@ -70,7 +69,6 @@ export class ScoundrelGame {
         this.rng = mulberry32(this.seed);
         this.state = createGame(this.rng);
         this.visualState = null;
-        this.displaySlots = { weapon: null, slain: null };
         this.phase = 'dealing';
         this.cursor = 0;
         this.status = '發牌中…';
@@ -266,29 +264,47 @@ export class ScoundrelGame {
         this.phase = 'resolve';
         this.animating = true;
         this.status = '結算中…';
-        this.draw();
-        runFlights(this, [{
+        const move = {
             card, from, to: targetFor(events[0]), options: { faceUp: true, duration: 220 },
-        }], {
+        };
+        if (events[0].type === 'equip' && before.weapon) {
+            this.replaceWeapon(before, move, events);
+            return;
+        }
+        runFlights(this, [move], {
             done: () => this.finishResolve(events),
         });
     }
 
-    finishResolve(events) {
+    replaceWeapon(before, equip, events) {
+        this.showEffect(effectText(events[0]), undefined, Infinity);
+        const cards = [before.weapon.card, ...before.slain];
+        runFlights(this, cards.map((card, index) => ({
+            card, from: index === 0 ? WEAPON_SLOT : SLAIN_SLOT, to: DISCARD,
+            options: { faceUp: true, duration: 220 },
+        })), {
+            onStart: (_move, index) => {
+                if (index === 0) before.weapon = null;
+                else before.slain.shift();
+            },
+            onLand: move => before.discard.push(move.card),
+            done: () => runFlights(this, [equip], {
+                done: () => {
+                    this.cancelEffect?.();
+                    this.cancelEffect = null;
+                    this.finishResolve(events, true);
+                },
+            }),
+        });
+    }
+
+    finishResolve(events, effectShown = false) {
         if (this.disposed) return;
         this.visualState = null;
         this.hiddenRoom.clear();
         this.animating = false;
         this.cursor = Math.min(this.cursor, Math.max(0, this.state.room.length - 1));
-        const event = events[0];
-        if (event.type === 'equip') {
-            this.displaySlots.weapon = event.card;
-            this.displaySlots.slain = null;
-        } else if (event.mode === 'weapon') {
-            this.displaySlots.slain = event.card;
-        }
-        this.draw();
-        this.showEffect(effectText(event), () => {
+        const advance = () => {
             if (this.disposed) return;
             if (this.state.phase === 'won' || this.state.phase === 'lost') {
                 this.enterSettlement();
@@ -300,7 +316,12 @@ export class ScoundrelGame {
                 this.status = '';
                 this.draw();
             }
-        });
+        };
+        if (effectShown) advance();
+        else {
+            this.draw();
+            this.showEffect(effectText(events[0]), advance);
+        }
     }
 
     dealNextRoom() {
@@ -354,12 +375,12 @@ export class ScoundrelGame {
         });
     }
 
-    showEffect(text, done) {
+    showEffect(text, done, duration) {
         this.cancelEffect?.();
         this.cancelEffect = showEffectBox(this.cmd, text, () => {
             this.cancelEffect = null;
             done?.();
-        });
+        }, duration);
     }
 
     enterSettlement() {
@@ -418,6 +439,7 @@ export class ScoundrelGame {
     }
 
     stopAnimations() {
+        this.view.stopHpPreview();
         this.batch++;
         for (const cancel of this.anims) cancel();
         this.anims.clear();
